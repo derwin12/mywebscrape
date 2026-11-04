@@ -9,6 +9,39 @@ from my_funcs import create_or_update_sequences, get_unique_vendor, http_get, li
 
 storename = "xLightsSequences"
 
+# xlightsseq.com blocks scrapers, but sequencescout.com publishes a daily JSON
+# feed (refreshed around 11:00 UTC) that lists its xlightsseq.com listings.
+SEQUENCESCOUT_FEED = "https://sequencehubstorage.blob.core.windows.net/data/sequences.json"
+NAME_PATTERN = r"[^A-Za-z0-9\-\'\.()&]+"
+
+
+def get_products_from_sequencescout(vendor: Vendor) -> list[Sequence]:
+    print(f"Loading {SEQUENCESCOUT_FEED}")
+    songs = http_get(SEQUENCESCOUT_FEED, timeout=60.0).json()
+    sequences = []
+    seen = set()
+    for song in songs:
+        for listing in song.get("vendors", []):
+            url = listing.get("url", "")
+            if "xlightsseq.com/" not in url or url in seen:
+                continue
+            seen.add(url)
+            sequence_name = re.sub(NAME_PATTERN, " ", listing.get("siteTitle") or song["songTitle"]).strip()
+            # Add-ons (mega tree only, HD, moving heads) are partial sequences for a main one.
+            if listing.get("listingType") == "addon" or listing.get("listingCategory"):
+                print(f"Skipping add-on {sequence_name}")
+                continue
+            if "delete" in sequence_name.lower():
+                print(f"Skipping {sequence_name}")
+                continue
+            if listing.get("creator") == "lightlink":
+                print(f"Skipping lightlink {sequence_name}")
+                continue
+            price = listing.get("price") or 0
+            price = f"${price:.2f}" if price > 0 else "Free"
+            sequences.append(Sequence(name=sequence_name, vendor_id=vendor.id, link=url, price=price))
+    return sequences
+
 
 @limit_pagination
 def get_products_from_page(
@@ -17,7 +50,7 @@ def get_products_from_page(
 
     products = soup.find_all("div", class_="structItem")
     sequences = []
-    pattern = r"[^A-Za-z0-9\-\'\.()&]+"
+    pattern = NAME_PATTERN
     for product in products:
         category = product.find("a", class_="labelLink").text.lower()
         s = (
@@ -64,9 +97,21 @@ def get_products_from_page(
     return sequences
 
 
-def main(file: str | None = None, dry_run: bool = False) -> None:
+def main(file: str | None = None, dry_run: bool = False, direct: bool = False) -> None:
     print(f"Loading {storename}")
     vendor = get_unique_vendor(storename)
+
+    if not file and not direct:
+        sequences = get_products_from_sequencescout(vendor)
+        print(f"Found {len(sequences)} sequences in the sequencescout.com feed")
+        if not sequences:
+            raise SystemExit("No xlightsseq.com listings found in the sequencescout.com feed")
+        if dry_run:
+            for seq in sequences:
+                print(f"  {seq.name} | {seq.price} | {seq.link}")
+            return
+        create_or_update_sequences(sequences)
+        return
 
     if file:
         # The site blocks scrapers with a bot check, so parse a page saved from a browser instead.
@@ -99,6 +144,7 @@ def main(file: str | None = None, dry_run: bool = False) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=f"Scrape {storename}")
     parser.add_argument("--file", help="parse a saved HTML page instead of fetching the site")
-    parser.add_argument("--dry-run", action="store_true", help="with --file, list sequences without saving")
+    parser.add_argument("--direct", action="store_true", help="scrape xlightsseq.com directly instead of the sequencescout.com feed")
+    parser.add_argument("--dry-run", action="store_true", help="list sequences without saving (feed or --file)")
     args = parser.parse_args()
-    main(file=args.file, dry_run=args.dry_run)
+    main(file=args.file, dry_run=args.dry_run, direct=args.direct)
