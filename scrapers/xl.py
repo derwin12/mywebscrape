@@ -17,8 +17,14 @@ NAME_PATTERN = r"[^A-Za-z0-9\-\'\.()&]+"
 MAX_NEW = 25
 
 # The site scraper skipped xlightsseq.com's "Vendor" and "Model" categories, but
-# the feed has no category. These creators post their shop catalogs in the
-# Vendor category (several have their own scraper), so skip them by name.
+# the feed has no category. The rules below only apply to listings not already
+# in the database; rows already there keep being updated.
+#
+# The old scraper already decided on every thread up to this id, so a listing
+# at or below it that is not in the database was skipped on purpose.
+LAST_SITE_SCRAPED_ID = 2124
+# These creators post their shop catalogs in the Vendor category (several have
+# their own scraper), so their new posts are skipped.
 SKIP_CREATORS = {
     "lightlink",
     "Showstopper Sequences",
@@ -35,6 +41,9 @@ SKIP_CREATORS = {
     "JL PIXEL SEQUENCE",
     "RgbDisplays",
     "SequenceDepot",
+    "Festive Fright Sequences",
+    "Javito",
+    "evanunlocked",
 }
 # Prop/model files from the Model category, matched by title.
 MODEL_TITLE = re.compile(
@@ -44,7 +53,13 @@ MODEL_TITLE = re.compile(
 )
 
 
+def thread_id(url: str) -> int | None:
+    match = re.search(r"\.(\d+)/?$", url)
+    return int(match.group(1)) if match else None
+
+
 def skip_reason(listing: dict, name: str) -> str | None:
+    """Why a listing that is not yet in the database should not be added, if at all."""
     # Add-ons (mega tree only, HD, moving heads) are partial sequences for a main one.
     if listing.get("listingType") == "addon" or listing.get("listingCategory"):
         return "add-on"
@@ -54,6 +69,9 @@ def skip_reason(listing: dict, name: str) -> str | None:
         return f"vendor {listing.get('creator')}"
     if MODEL_TITLE.search(name):
         return "model"
+    tid = thread_id(listing.get("url", ""))
+    if tid is not None and tid <= LAST_SITE_SCRAPED_ID:
+        return f"skipped by site scraper, {listing.get('creator')}"
     return None
 
 
@@ -72,17 +90,35 @@ def iter_sequencescout_listings():
             yield listing, name
 
 
-def get_products_from_sequencescout(vendor: Vendor) -> list[Sequence]:
-    sequences = []
+def price_amount(price: str | None) -> float | None:
+    if not price or price == "Free":
+        return 0.0
+    match = re.search(r"\d+(?:\.\d+)?", price.replace(",", ""))
+    return float(match.group()) if match else None
+
+
+def get_products_from_sequencescout(vendor: Vendor) -> tuple[list[Sequence], list[Sequence], list]:
+    """Return (sequences to save, new ones, (sequence, old price) for price changes)."""
+    sequences, new, repriced = [], [], []
     for listing, sequence_name in iter_sequencescout_listings():
-        reason = skip_reason(listing, sequence_name)
-        if reason:
-            print(f"Skipping ({reason}) {sequence_name}")
-            continue
-        price = listing.get("price") or 0
-        price = f"${price:.2f}" if price > 0 else "Free"
-        sequences.append(Sequence(name=sequence_name, vendor_id=vendor.id, link=listing["url"], price=price))
-    return sequences
+        amount = listing.get("price") or 0
+        price = f"${amount:.2f}" if amount > 0 else "Free"
+        seq = Sequence(name=sequence_name, vendor_id=vendor.id, link=listing["url"], price=price)
+        curr = Sequence.query.filter(Sequence.link.in_(link_variants(seq.link))).first()
+        if not curr:
+            reason = skip_reason(listing, sequence_name)
+            if reason:
+                print(f"Skipping ({reason}) {sequence_name}")
+                continue
+            new.append(seq)
+        elif curr.price != price:
+            # The feed drops the currency, so keep a stored £/€/AU$ price of the same amount.
+            if price_amount(curr.price) == float(amount):
+                seq.price = curr.price
+            else:
+                repriced.append((seq, curr.price))
+        sequences.append(seq)
+    return sequences, new, repriced
 
 
 @limit_pagination
@@ -144,17 +180,10 @@ def main(file: str | None = None, dry_run: bool = False, direct: bool = False, f
     vendor = get_unique_vendor(storename)
 
     if not file and not direct:
-        sequences = get_products_from_sequencescout(vendor)
+        sequences, new, repriced = get_products_from_sequencescout(vendor)
         print(f"Found {len(sequences)} sequences in the sequencescout.com feed")
         if not sequences:
             raise SystemExit("No xlightsseq.com listings found in the sequencescout.com feed")
-        new, repriced = [], []
-        for seq in sequences:
-            curr = Sequence.query.filter(Sequence.link.in_(link_variants(seq.link))).first()
-            if not curr:
-                new.append(seq)
-            elif curr.price != seq.price:
-                repriced.append((seq, curr.price))
         for seq in new:
             print(f"  NEW   {seq.name} | {seq.price} | {seq.link}")
         for seq, old_price in repriced:
