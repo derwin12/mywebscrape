@@ -34,7 +34,14 @@ USER_AGENT = (
 )
 
 # Text that usually means we're looking at a bot-check page, not the real one.
-BOT_CHECK_MARKERS = ["just a moment", "cf-challenge", "verify you are human", "checking your browser"]
+BOT_CHECK_MARKERS = [
+    "just a moment",
+    "cf-challenge",
+    "verify you are human",
+    "checking your browser",
+    "validating browser",  # xlightsseq.com bot guard
+    "zeebotguardconfig",
+]
 
 
 def default_filename(url: str) -> str:
