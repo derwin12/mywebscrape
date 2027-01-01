@@ -7,6 +7,8 @@ from my_funcs import create_or_update_sequences, get_unique_vendor, http_get, li
 
 
 storename = "BF Light Shows"
+# The store converts prices to the visitor's currency; always ask for US dollars.
+US_PRICES = {"localization": "US"}
 
 
 @limit_pagination
@@ -55,7 +57,7 @@ def get_products_from_page(
     next_page_link = soup.find("a", class_="pagination__item pagination__item--prev pagination__item-arrow link motion-reduce")
     if next_page_link:
             next_page_url = urljoin(url, next_page_link["href"])
-            response = http_get(next_page_url, timeout=30.0)
+            response = http_get(next_page_url, timeout=30.0, cookies=US_PRICES)
             next_soup = BeautifulSoup(response.text, "html.parser")
             sequences.extend(get_products_from_page(soup=next_soup, url=url, vendor=vendor))
 
@@ -68,7 +70,7 @@ def main() -> None:
 
     for url in vendor.urls:
         print(f"Loading {url.url}")
-        response = http_get(url.url, timeout=30.0)
+        response = http_get(url.url, timeout=30.0, cookies=US_PRICES)
         soup = BeautifulSoup(response.text, "html.parser")
         sequences = get_products_from_page(soup=soup, url=url.url, vendor=vendor)
 

@@ -22,6 +22,20 @@ if sys.platform == "win32":
 console = Console()
 
 
+# Seconds to leave between requests to the same store.
+REQUEST_GAP = 2.0
+# Longest Retry-After worth waiting for; beyond this the store is left for the next run.
+MAX_RETRY_AFTER = 120
+_last_request: dict[str, float] = {}
+
+
+def _pause_between_requests(url: str) -> None:
+    host = httpx.URL(url).host
+    if host in _last_request:
+        time.sleep(max(0.0, _last_request[host] + REQUEST_GAP - time.monotonic()))
+    _last_request[host] = time.monotonic()
+
+
 def http_get(
     url: str,
     *,
@@ -34,9 +48,12 @@ def http_get(
 
     Scrapers used to parse whatever came back, so an error page looked like a
     vendor with no products. Server errors (5xx), 429 and network errors are
-    retried; other 4xx responses raise immediately.
+    retried; other 4xx responses raise immediately. When the store says how long
+    to wait (Retry-After), that wait is used. Requests to one store are spaced out.
     """
     for attempt in range(1, retries + 1):
+        wait = 2 * attempt
+        _pause_between_requests(url)
         try:
             response = httpx.get(
                 url, timeout=timeout, follow_redirects=follow_redirects, **kwargs
@@ -45,13 +62,15 @@ def http_get(
                 response.raise_for_status()
                 return response
             error = f"HTTP {response.status_code}"
+            retry_after = response.headers.get("retry-after", "")
+            if retry_after.isdigit():
+                wait = max(wait, int(retry_after))
         except httpx.HTTPStatusError:
             raise
         except httpx.TransportError as exc:  # includes timeouts
             error = repr(exc)
-        if attempt == retries:
-            raise RuntimeError(f"GET {url} failed after {retries} attempts: {error}")
-        wait = 2 * attempt
+        if attempt == retries or wait > MAX_RETRY_AFTER:
+            raise RuntimeError(f"GET {url} failed after {attempt} attempts: {error}")
         print(f"  {url} failed ({error}), retrying in {wait}s (attempt {attempt}/{retries})")
         time.sleep(wait)
 
