@@ -1,2 +1,3 @@
-# Enable Flask's debugging features. Should be False in production
-DEBUG = True
+# Must stay False: True exposes the Werkzeug debugger (remote code execution) to
+# anyone who can reach the site.
+DEBUG = False

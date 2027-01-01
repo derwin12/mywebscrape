@@ -17,7 +17,8 @@ from flask import (
 from flask_httpauth import HTTPBasicAuth
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import DateTime, and_, desc, exc, func, or_
+from sqlalchemy import DateTime, case, desc, exc, func, or_
+from sqlalchemy.orm import contains_eager, joinedload
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__, instance_relative_config=True, static_folder="static")
@@ -36,6 +37,10 @@ migrate = Migrate(app, db, render_as_batch=True)
 
 STRING_FAIL = "fail"
 STRING_SUCCESS = "success"
+SITE_URL = "https://xlights.info"
+# Large enough that song searches fit on one page, where the table's own filter and
+# sorting cover every result.
+SEARCH_PAGE_SIZE = 250
 
 load_dotenv()  # take environment variables from .env.
 PASSWORD = os.getenv("PASSWORD", "Missing admin password")
@@ -104,13 +109,20 @@ def ads_txt():
 @app.route("/")
 def index():
     app.logger.info("Top 50")
-    newest_50_sequences = Sequence.query.order_by(desc(Sequence.time_created)).limit(50)
+    # Load vendors up front: a lazy load while rendering would flush the prices
+    # changed by normalize_price as database writes.
+    newest_50_sequences = (
+        Sequence.query.options(joinedload(Sequence.vendor))
+        .order_by(desc(Sequence.time_created))
+        .limit(50)
+    )
     vendor_count = Vendor.query.count()
     sequence_count = Sequence.query.count()
 
     return render_template(
         "mainpage.html",
         tabtitle="50 Latest Sequences",
+        canonical=SITE_URL + "/",
         sequences=[normalize_price(x) for x in newest_50_sequences],
         vendor_count=vendor_count,
         sequence_count=sequence_count,
@@ -165,54 +177,87 @@ def register_url():
 
 @app.route("/search", methods=["GET", "POST"])
 def sequence():
-    if request.method == "GET" and request.args.get("query") is None:
-        return redirect(url_for("index"))
+    # Old cached pages still POST the form; send them to the linkable URL.
+    if request.method == "POST":
+        return redirect(
+            url_for(
+                "sequence",
+                query=request.form.get("search_string", "").strip(),
+                type=request.form.get("search_type", "all"),
+            )
+        )
 
-    if request.method == "GET":
-        search_string = request.args.get("query")
+    search_string = request.args.get("query", "").strip()
+    search_type = request.args.get("type", "all")
+    if search_type not in ("free", "paid"):
         search_type = "all"
-    else:
-        search_string = request.form["search_string"]
-        search_type = request.form["search_type"]
+    page = max(request.args.get("page", 1, type=int), 1)
+
+    # A blank search is only useful for browsing everything free or paid.
+    if not search_string and search_type == "all":
+        return redirect(url_for("index"))
 
     print("Search: {%s} {%s}" % (search_string, search_type))
     app.logger.info("Search: {%s} {%s}", search_string, search_type)
 
+    results = (
+        Sequence.query.join(Vendor)
+        .options(contains_eager(Sequence.vendor))
+        .filter(*search_filters(search_string))
+    )
     if search_type == "free":
-        sequence_search_result = Sequence.query.join(Vendor).filter(
-            and_(Sequence.price == "Free"),
-            or_(
-                Sequence.name.contains(search_string),
-                Vendor.name.contains(search_string),
-            ),
-        )
+        results = results.filter(Sequence.price == "Free")
     elif search_type == "paid":
-        sequence_search_result = Sequence.query.join(Vendor).filter(
-            and_(Sequence.price != "Free"),
-            or_(
-                Sequence.name.contains(search_string),
-                Vendor.name.contains(search_string),
-            ),
-        )
-    else:
-        sequence_search_result = Sequence.query.join(Vendor).filter(
-            or_(
-                Sequence.name.contains(search_string),
-                Vendor.name.contains(search_string),
-            )
-        )
+        results = results.filter(Sequence.price != "Free")
+
+    # Exact phrase matches first, then newest.
+    phrase_first = case(
+        (Sequence.name.contains(search_string, autoescape=True), 0), else_=1
+    )
+    results = results.order_by(
+        phrase_first, desc(Sequence.time_created), desc(Sequence.id)
+    ).paginate(page=page, per_page=SEARCH_PAGE_SIZE, error_out=False)
+
     vendor_count = Vendor.query.count()
     sequence_count = Sequence.query.count()
 
     return render_template(
         "sequence.html",
-        tabtitle=f"Sequence Search ({ search_string })",
-        sequences=[normalize_price(x) for x in sequence_search_result],
+        tabtitle=f"Sequence Search ({ search_string or search_type })",
+        sequences=[normalize_price(x) for x in results.items],
+        results=results,
         vendor_count=vendor_count,
         sequence_count=sequence_count,
         today=datetime.now(),
         search_string=search_string,
+        search_type=search_type,
+        canonical=SITE_URL
+        + url_for(
+            "sequence",
+            query=search_string,
+            type=search_type if search_type != "all" else None,
+            page=page if page > 1 else None,
+        ),
     )
+
+
+def search_filters(search_string):
+    """Every word must appear in the sequence or vendor name, in any order."""
+    is_vendor_name = (
+        Vendor.query.filter(func.lower(Vendor.name) == search_string.lower()).first()
+        is not None
+    )
+    # Keep vendor names whole, otherwise "OG Sequences" also matches any
+    # "...dog..." title from every vendor with "Sequences" in its name.
+    terms = [search_string] if is_vendor_name else search_string.split()
+    return [
+        or_(
+            Sequence.name.contains(term, autoescape=True),
+            Vendor.name.contains(term, autoescape=True),
+        )
+        for term in terms
+    ]
+
 
 @app.route("/buynsell", methods=["GET"])
 def buynsell():
@@ -240,12 +285,25 @@ def vendor_list():
         vendorlist.append({"name": name, "url": url, "sequence_count": sequence_count, "lastsequence": lastsequence})
 
     return render_template(
-        "vendor_list.html", tabtitle="Vendor List", vendors=vendorlist
+        "vendor_list.html",
+        tabtitle="Vendor List",
+        vendors=vendorlist,
+        canonical=SITE_URL + url_for("vendor_list"),
     )
 
 
-@app.route("/robots.txt")
 @app.route("/sitemap.xml")
+def sitemap():
+    paths = [url_for("index"), url_for("vendor_list")]
+    paths += [
+        url_for("sequence", query=vendor.name)
+        for vendor in Vendor.query.order_by(Vendor.name)
+    ]
+    xml = render_template("sitemap.xml", urls=[SITE_URL + path for path in paths])
+    return xml, 200, {"Content-Type": "application/xml"}
+
+
+@app.route("/robots.txt")
 def static_from_root():
     return send_from_directory(app.static_folder, request.path[1:])
 
@@ -287,4 +345,4 @@ def normalize_price(sequence: Sequence) -> Sequence:
 if __name__ == "__main__":
     print("Creating database")
     db.create_all()
-    app.run(debug=True, port=5000)
+    app.run(port=5000)

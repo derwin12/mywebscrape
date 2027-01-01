@@ -2,6 +2,8 @@
 
 
 
+{% block robots %}{% if not results.total %}<meta name="robots" content="noindex">{% endif %}{% endblock %}
+
 {% block content %}
 
 <div class="container">
@@ -20,6 +22,34 @@
             <p class="card-text">Use Search in upper right to search the entire catalog</p>
         </div>
     </div>
+    {% if not sequences %}
+    <div class="alert alert-info text-center mt-3">
+        {% if results.total %}
+        <p class="mb-0">There is no page {{ results.page }} for this search.
+            <a href="{{ url_for('sequence', query=search_string, type=search_type) }}">Go to the first page</a></p>
+        {% else %}
+        <p><strong>No {% if search_type != 'all' %}{{ search_type }} {% endif %}sequences found for &ldquo;{{ search_string }}&rdquo;.</strong></p>
+        <p class="mb-0">Try fewer words or check the spelling{% if search_type != 'all' %}, or
+            <a href="{{ url_for('sequence', query=search_string) }}">search free and paid together</a>{% endif %}.
+            You can also <a href="{{ url_for('vendor_list') }}">browse by vendor</a>.</p>
+        {% endif %}
+    </div>
+    {% else %}
+    {% if results.pages > 1 %}
+    <p class="text-center mt-3 mb-1">Showing {{ (results.page - 1) * results.per_page + 1 }}&ndash;{{ (results.page - 1) * results.per_page + sequences|length }}
+        of {{ results.total }} results. Filter and sorting apply to this set only.</p>
+    <nav aria-label="Search result pages">
+        <ul class="pagination justify-content-center flex-wrap">
+            {% for p in results.iter_pages() %}
+            {% if p %}
+            <li class="page-item{% if p == results.page %} active{% endif %}"><a class="page-link" href="{{ url_for('sequence', query=search_string, type=search_type, page=p) }}">{{ p }}</a></li>
+            {% else %}
+            <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
+            {% endif %}
+            {% endfor %}
+        </ul>
+    </nav>
+    {% endif %}
     <table class="table table-striped" id="data">
         <thead>
         <tr>
@@ -44,6 +74,7 @@
             </tr>
         {% endfor %}
     </table>
+    {% endif %}
 
 
 </div>

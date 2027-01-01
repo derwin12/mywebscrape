@@ -28,7 +28,7 @@
                 {% for vendor in vendors %}
                 <tr>
                     <td class="text-start"><a href="{{ vendor.url }}">{{ vendor.name }}</a></td>
-                    <td class="text-center"><a href="/search?query={{ vendor.name }}">{{ vendor.sequence_count }}</a></td>
+                    <td class="text-center"><a href="{{ url_for('sequence', query=vendor.name) }}">{{ vendor.sequence_count }}</a></td>
                     <td class="text-center">{{ vendor.lastsequence }}</a></td>
                 </tr>
                 {% endfor %}

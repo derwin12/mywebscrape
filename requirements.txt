@@ -15,6 +15,7 @@ flask_httpauth==4.8.0
 flask-sqlalchemy==2.5.1
 alembic==1.11.3
 werkzeug==2.3.7
+waitress==3.0.2
 undetected-chromedriver==3.4.7
 pyvirtualdisplay==3.0
 rich==13.7.1
