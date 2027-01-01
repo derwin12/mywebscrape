@@ -17,7 +17,7 @@ from flask import (
 from flask_httpauth import HTTPBasicAuth
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import DateTime, case, desc, exc, func, or_
+from sqlalchemy import DateTime, Float, and_, case, cast, desc, exc, func, or_
 from sqlalchemy.orm import contains_eager, joinedload
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -109,8 +109,6 @@ def ads_txt():
 @app.route("/")
 def index():
     app.logger.info("Top 50")
-    # Load vendors up front: a lazy load while rendering would flush the prices
-    # changed by normalize_price as database writes.
     newest_50_sequences = (
         Sequence.query.options(joinedload(Sequence.vendor))
         .order_by(desc(Sequence.time_created))
@@ -123,7 +121,7 @@ def index():
         "mainpage.html",
         tabtitle="50 Latest Sequences",
         canonical=SITE_URL + "/",
-        sequences=[normalize_price(x) for x in newest_50_sequences],
+        sequences=newest_50_sequences.all(),
         vendor_count=vendor_count,
         sequence_count=sequence_count,
         today=datetime.now(),
@@ -205,10 +203,14 @@ def sequence():
         .options(contains_eager(Sequence.vendor))
         .filter(*search_filters(search_string))
     )
+    # These match parse_price: unknown prices are neither free nor paid.
+    says_free = Sequence.price.ilike("%free%")
+    has_amount = Sequence.price.op("GLOB")("*[0-9]*")
+    amount = cast(func.ltrim(Sequence.price, "AU$£€ "), Float)
     if search_type == "free":
-        results = results.filter(Sequence.price == "Free")
+        results = results.filter(or_(says_free, and_(has_amount, amount == 0)))
     elif search_type == "paid":
-        results = results.filter(Sequence.price != "Free")
+        results = results.filter(~says_free, has_amount, amount != 0)
 
     # Exact phrase matches first, then newest.
     phrase_first = case(
@@ -224,7 +226,7 @@ def sequence():
     return render_template(
         "sequence.html",
         tabtitle=f"Sequence Search ({ search_string or search_type })",
-        sequences=[normalize_price(x) for x in results.items],
+        sequences=results.items,
         results=results,
         vendor_count=vendor_count,
         sequence_count=sequence_count,
@@ -327,19 +329,33 @@ def session_commit():
         return jsonify(meta=STRING_FAIL)
 
 
-def normalize_price(sequence: Sequence) -> Sequence:
-    price = sequence.price
+def parse_price(price):
+    """Split a stored price into (currency symbol, amount).
+
+    The amount is 0 for free sequences and None when the price is unknown.
+    """
+    price = price or ""
     if "free" in price.lower():
-        sequence.price = "Free"
-        return sequence
+        return "$", 0.0
+    match = re.search(r"(AU\$|[$£€])?\s*(\d[\d,]*(?:\.\d+)?)", price)
+    if not match:
+        return "$", None
+    return match[1] or "$", float(match[2].replace(",", ""))
 
-    try:
-        price = float(re.sub(r"[^0-9\.]", "", price))
-        sequence.price = f"${price:.2f}"
-    except ValueError:
-        sequence.price = "Unknown"
 
-    return sequence
+@app.template_filter("price")
+def format_price(price):
+    symbol, amount = parse_price(price)
+    if amount is None:
+        return "Unknown"
+    return f"{symbol}{amount:,.2f}" if amount else "Free"
+
+
+@app.template_filter("price_sort")
+def price_sort(price):
+    """Numeric value for sorting the price column; unknown prices sort first."""
+    amount = parse_price(price)[1]
+    return -1 if amount is None else amount
 
 
 if __name__ == "__main__":

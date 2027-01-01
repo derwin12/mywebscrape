@@ -69,7 +69,7 @@
             {% endif %}
                 <td>{{ sequence.vendor.name }}</td>
                 <td><a href="{{ sequence.link }}" target="_blank">{{ sequence.name }}</a></td>
-                <td>{{ sequence.price }}</td>
+                <td data-order="{{ sequence.price|price_sort }}">{{ sequence.price|price }}</td>
                 <td>{{ sequence.time_created.date() }}</td>
             </tr>
         {% endfor %}
