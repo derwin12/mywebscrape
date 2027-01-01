@@ -11,7 +11,9 @@ def main() -> None:
     scrapers = sorted(scrapers_path.glob("*.py"))
 
     for scraper in scrapers:
-        if scraper.stem in  ["__init__", "gdOther", "gdNew", "gdChristmas", "mwm", "ai"]:
+        # ezrgb mostly repeats other vendors, so it is only run by hand:
+        #   PYTHONPATH=. python scrapers/ezrgb.py
+        if scraper.stem in  ["__init__", "gdOther", "gdNew", "gdChristmas", "mwm", "ai", "ezrgb"]:
             print("Skipping ", scraper.stem)
             continue
         if os.name == "posix" and scraper.name == "ai.py":

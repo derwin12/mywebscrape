@@ -18,7 +18,7 @@ from flask_httpauth import HTTPBasicAuth
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import DateTime, Float, and_, case, cast, desc, exc, func, or_
-from sqlalchemy.orm import contains_eager, joinedload
+from sqlalchemy.orm import contains_eager
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__, instance_relative_config=True, static_folder="static")
@@ -41,6 +41,9 @@ SITE_URL = "https://xlights.info"
 # Large enough that song searches fit on one page, where the table's own filter and
 # sorting cover every result.
 SEARCH_PAGE_SIZE = 250
+# Resellers that mostly repeat other vendors' catalogs. Searchable, but kept off the
+# latest sequences list on the main page.
+NOT_IN_LATEST = ["EZRGB"]
 
 load_dotenv()  # take environment variables from .env.
 PASSWORD = os.getenv("PASSWORD", "Missing admin password")
@@ -110,7 +113,9 @@ def ads_txt():
 def index():
     app.logger.info("Top 50")
     newest_50_sequences = (
-        Sequence.query.options(joinedload(Sequence.vendor))
+        Sequence.query.join(Vendor)
+        .options(contains_eager(Sequence.vendor))
+        .filter(Vendor.name.notin_(NOT_IN_LATEST))
         .order_by(desc(Sequence.time_created))
         .limit(50)
     )
