@@ -1,7 +1,7 @@
 import logging
 import os
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
@@ -53,6 +53,8 @@ HIDDEN_STORES_COOKIE = "hidden_stores"
 # loaded the main page, as Unix times. A gap longer than VISIT_GAP starts a new visit.
 VISIT_COOKIE = "visit"
 VISIT_GAP = 4 * 60 * 60
+# Sequences first seen this recently are marked NEW for everyone.
+NEW_FOR = timedelta(days=3)
 
 load_dotenv()  # take environment variables from .env.
 PASSWORD = os.getenv("PASSWORD", "Missing admin password")
@@ -140,6 +142,15 @@ def previous_visit():
     return latest if datetime.now().timestamp() - latest > VISIT_GAP else previous
 
 
+def badge_since(since):
+    """Sequences first seen after this are marked NEW.
+
+    Covers the last few days, or back to the previous visit if that was longer ago.
+    """
+    recent = datetime.utcnow() - NEW_FOR
+    return min(recent, datetime.utcfromtimestamp(since)) if since else recent
+
+
 def added_since(since):
     """Filters for sequences first seen after a Unix time.
 
@@ -181,7 +192,7 @@ def index():
         sequences=newest_50_sequences.all(),
         filters={},
         since=since,
-        new_since=datetime.utcfromtimestamp(since) if since else None,
+        new_since=badge_since(since),
         new_count=new_count,
         hidden=hidden,
         stores=db.session.query(Vendor.id, Vendor.name, func.count(Sequence.id))
@@ -344,7 +355,6 @@ def sequence():
 
     vendor_count = Vendor.query.count()
     sequence_count = Sequence.query.count()
-    badge_since = since or previous_visit()
 
     return render_template(
         "sequence.html",
@@ -358,7 +368,7 @@ def sequence():
         named_vendor=named_vendor,
         vendor_count=vendor_count,
         sequence_count=sequence_count,
-        new_since=datetime.utcfromtimestamp(badge_since) if badge_since else None,
+        new_since=badge_since(since or previous_visit()),
         search_string=search_string,
         search_type=search_type,
         filters=filters,

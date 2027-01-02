@@ -1,5 +1,5 @@
-{# The table of sequences. Expects: sequences, and new_since, the time
-   of the visitor's previous visit, or none. #}
+{# The table of sequences. Expects: sequences, and new_since; anything first seen
+   after that time is marked NEW. #}
 <style>
     /* On phones each row becomes two lines: title and price, then store and date. */
     @media (max-width: 575.98px) {
@@ -33,8 +33,8 @@
     </thead>
     {% for sequence in sequences %}
         <tr>
-        {% if new_since and sequence.time_created > new_since %}
-            <td class="seq-new"><img src='/static/new.gif' width="25" height="18" alt="New" title="New since your last visit"></td>
+        {% if sequence.time_created > new_since %}
+            <td class="seq-new"><img src='/static/new.gif' width="25" height="18" alt="New"></td>
         {% else %}
             <td class="seq-old">&nbsp;</td>
         {% endif %}
