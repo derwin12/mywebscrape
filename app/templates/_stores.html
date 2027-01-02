@@ -1,0 +1,48 @@
+{# Lets a visitor hide stores. Expects: stores (id, name, count), hidden (vendors). #}
+<style>
+    .hide-store { font-size: .75rem; padding: 0 .25rem; vertical-align: baseline; }
+    /* Scrolls down; columns directly on the scrolling box would spill sideways on phones. */
+    .store-list { max-height: 20rem; overflow-y: auto; }
+    .store-list > div { columns: 15rem; }
+    .store-list label { display: block; break-inside: avoid; padding: .2rem 0; cursor: pointer; }
+</style>
+<div class="my-3" id="store-filter">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        {% if stores %}
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="collapse"
+                data-bs-target="#storePanel" aria-expanded="false" aria-controls="storePanel">
+            <i class="bi bi-shop" aria-hidden="true"></i> Choose stores
+        </button>
+        {% endif %}
+        {% if hidden %}
+        <span>Hiding {{ hidden|length }} store{{ '' if hidden|length == 1 else 's' }}:</span>
+        {% for store in hidden[:5] %}
+        <button type="button" class="btn btn-secondary btn-sm show-store" data-store="{{ store.id }}"
+                aria-label="Show {{ store.name }} again" title="Show {{ store.name }} again">{{ store.name }} <span aria-hidden="true">&times;</span></button>
+        {% endfor %}
+        {% if hidden|length > 5 %}<span>and {{ hidden|length - 5 }} more</span>{% endif %}
+        <button type="button" class="btn btn-link btn-sm" id="showAllStores">Show all stores</button>
+        {% endif %}
+    </div>
+    {% if stores %}
+    {% set hidden_ids = hidden|map(attribute='id')|list %}
+    <form class="collapse" id="storePanel">
+        <div class="border rounded p-3 mt-2">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <span>Show sequences from:</span>
+                <button type="button" class="btn btn-link btn-sm" data-check="all">All</button>
+                <button type="button" class="btn btn-link btn-sm" data-check="none">None</button>
+            </div>
+            <div class="store-list"><div>
+                {% for id, name, count in stores %}
+                <label><input type="checkbox" class="form-check-input me-1" value="{{ id }}"{% if id not in hidden_ids %} checked{% endif %}>
+                    {{ name }} <span class="text-muted">({{ count }})</span></label>
+                {% endfor %}
+            </div></div>
+            <button type="submit" class="btn btn-success btn-sm mt-3">Apply</button>
+            <span class="text-muted small ms-2">Remembered on this device.</span>
+        </div>
+    </form>
+    {% endif %}
+</div>
+<script src="{{ url_for('static', filename='stores.js') }}" defer></script>

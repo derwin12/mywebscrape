@@ -44,6 +44,8 @@ SEARCH_PAGE_SIZE = 250
 # Resellers that mostly repeat other vendors' catalogs. Searchable, but kept off the
 # latest sequences list on the main page.
 NOT_IN_LATEST = ["EZRGB"]
+# Cookie set by static/stores.js: vendor ids the visitor has hidden, joined by dots.
+HIDDEN_STORES_COOKIE = "hidden_stores"
 
 load_dotenv()  # take environment variables from .env.
 PASSWORD = os.getenv("PASSWORD", "Missing admin password")
@@ -109,13 +111,24 @@ def ads_txt():
     content = "google.com, pub-6224595170249241, DIRECT, f08c47fec0942fa0\n"
     return content, 200, {'Content-Type': 'text/plain'}
 
+def hidden_stores():
+    """Vendors this visitor has chosen to hide."""
+    ids = request.cookies.get(HIDDEN_STORES_COOKIE, "").split(".")
+    ids = {int(i) for i in ids if i.isascii() and i.isdigit() and len(i) < 10}
+    if not ids:
+        return []
+    return Vendor.query.filter(Vendor.id.in_(ids)).order_by(func.lower(Vendor.name)).all()
+
+
 @app.route("/")
 def index():
     app.logger.info("Top 50")
+    hidden = hidden_stores()
     newest_50_sequences = (
         Sequence.query.join(Vendor)
         .options(contains_eager(Sequence.vendor))
         .filter(Vendor.name.notin_(NOT_IN_LATEST))
+        .filter(Vendor.id.notin_([v.id for v in hidden]))
         .order_by(desc(Sequence.time_created))
         .limit(50)
     )
@@ -127,6 +140,13 @@ def index():
         tabtitle="50 Latest Sequences",
         canonical=SITE_URL + "/",
         sequences=newest_50_sequences.all(),
+        hidden=hidden,
+        stores=db.session.query(Vendor.id, Vendor.name, func.count(Sequence.id))
+        .join(Sequence)
+        .filter(Vendor.name.notin_(NOT_IN_LATEST))
+        .group_by(Vendor.id)
+        .order_by(func.lower(Vendor.name))
+        .all(),
         vendor_count=vendor_count,
         sequence_count=sequence_count,
         today=datetime.now(),
@@ -203,10 +223,11 @@ def sequence():
     print("Search: {%s} {%s}" % (search_string, search_type))
     app.logger.info("Search: {%s} {%s}", search_string, search_type)
 
-    results = (
-        Sequence.query.join(Vendor)
-        .options(contains_eager(Sequence.vendor))
-        .filter(*search_filters(search_string))
+    named_vendor = Vendor.query.filter(
+        func.lower(Vendor.name) == search_string.lower()
+    ).first()
+    results = Sequence.query.join(Vendor).filter(
+        *search_filters(search_string, named_vendor is not None)
     )
     # These match parse_price: unknown prices are neither free nor paid.
     says_free = Sequence.price.ilike("%free%")
@@ -216,6 +237,24 @@ def sequence():
         results = results.filter(or_(says_free, and_(has_amount, amount == 0)))
     elif search_type == "paid":
         results = results.filter(~says_free, has_amount, amount != 0)
+
+    # Every store with a match, including hidden ones, for the store checklist.
+    stores = (
+        results.with_entities(Vendor.id, Vendor.name, func.count(Sequence.id))
+        .group_by(Vendor.id)
+        .order_by(func.lower(Vendor.name))
+        .all()
+    )
+    hidden = hidden_stores()
+    show_hidden = request.args.get("hidden") == "show"
+    # Searching for a store by name shows it even when it is hidden.
+    skip_ids = {v.id for v in hidden if v is not named_vendor}
+    if show_hidden:
+        skip_ids = set()
+    hidden_count = sum(count for id_, _, count in stores if id_ in skip_ids)
+    results = results.filter(Vendor.id.notin_(skip_ids)).options(
+        contains_eager(Sequence.vendor)
+    )
 
     # Exact phrase matches first, then newest.
     phrase_first = case(
@@ -233,6 +272,11 @@ def sequence():
         tabtitle=f"Sequence Search ({ search_string or search_type })",
         sequences=results.items,
         results=results,
+        stores=stores,
+        hidden=hidden,
+        hidden_count=hidden_count,
+        show_hidden=show_hidden,
+        named_vendor=named_vendor,
         vendor_count=vendor_count,
         sequence_count=sequence_count,
         today=datetime.now(),
@@ -248,12 +292,8 @@ def sequence():
     )
 
 
-def search_filters(search_string):
+def search_filters(search_string, is_vendor_name):
     """Every word must appear in the sequence or vendor name, in any order."""
-    is_vendor_name = (
-        Vendor.query.filter(func.lower(Vendor.name) == search_string.lower()).first()
-        is not None
-    )
     # Keep vendor names whole, otherwise "OG Sequences" also matches any
     # "...dog..." title from every vendor with "Sequences" in its name.
     terms = [search_string] if is_vendor_name else search_string.split()
