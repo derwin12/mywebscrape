@@ -63,20 +63,6 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
                 </li>
             </ul>
         </div>
-        <div class="col-xs-2 col-xs-offset-1">
-            <form class="d-flex" action="{{url_for('sequence')}}" method="get">
-                <div class="btn btn-outline-success">
-                    <select name="type" id="search_type" class="btn btn-default dropdown-toggle" style="color: white;" data-toggle="dropdown">
-                          <option value="all" style="color: black;">All</option>
-                          <option value="free" style="color: black;"{% if search_type == 'free' %} selected{% endif %}>Free</option>
-                          <option value="paid" style="color: black;"{% if search_type == 'paid' %} selected{% endif %}>Paid</option>
-                    </select>
-                </div>
-                <input class="form-control me-2" name="query" type="text" placeholder="Search" value="{{ search_string}}" aria-label="Search">
-                <button class="btn btn-outline-success" type="submit"><span class="bi-search"></span></button>
-            </form>
-        </div>
-
     </div>
     </nav>
     <!-- dom commands: https://datatables.net/forums/discussion/comment/192528/#Comment_192528  removed length, summary, pagination -->
@@ -115,8 +101,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
             </div>
             <div class="modal-body">
                 <h2 class="text-start text-secondary">How to use the search:</h2>
-                <p>First, if you are mobile, you may need to use the upper right menu button to show the Search box.
-                    &nbsp;Otherwise, simply enter your search term in the Search box and click Search.</p>
+                <p>Enter your search term in the Search box and click Search.</p>
                 <p>It is best to be brief, one or two words. Either the store name OR the song title.</p>
                 <p>To further reduce your results, you can enter a term in the Filter box.
                     &nbsp;Perhaps a price, a store name, title keyword etc.</p>

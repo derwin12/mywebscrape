@@ -8,7 +8,12 @@
     <div class="container text-center">
         <div class="card-body">
             <h2 class="card-title">Welcome to the Sequence Index</h2>
-            <p class="card-text">We will help you find the sequence you are looking for.  You can search by entering the sequence or vendor name.</p>
+            <form class="input-group input-group-lg mx-auto my-3" id="main-search" style="max-width: 40rem;"
+                  action="{{ url_for('sequence') }}" method="get" role="search">
+                <input class="form-control" type="search" name="query" required
+                       placeholder="Song, artist or store" aria-label="Search all sequences by song, artist or store">
+                <button class="btn btn-success" type="submit" aria-label="Search"><i class="bi bi-search" aria-hidden="true"></i><span class="d-none d-sm-inline"> Search</span></button>
+            </form>
             <p class="card-text">Vendor Count: <a href="{{ url_for('vendor_list')}}">{{ vendor_count }}</a> -- Sequence Count: {{ sequence_count }}</p>
             <style>
                 @import url('https://fonts.googleapis.com/css?family=Cookie&display=swap');
@@ -38,14 +43,7 @@
             </div>
         </div>
     </div>
-    <div class="container text-center">
-        <div class="card-body">
-            <h2 class="card-title">{{ title }}</h2>
-        </div>
-        <div>
-            <p class="card-text">Use Search in upper right to search the entire catalog</p>
-        </div>
-    </div>
+    <h3 class="text-center mt-4">Latest sequences</h3>
     {% include '_filters.html' %}
     {% include '_stores.html' %}
     {% include '_sequences.html' %}
