@@ -44,6 +44,13 @@
         </div>
     </div>
     <h3 class="text-center mt-4">Latest sequences</h3>
+    {% if since %}
+    <p class="text-center mb-0" id="new-count">
+        {% if new_count %}<strong>{{ new_count }} new</strong> since your last visit.
+        <a href="{{ url_for('sequence', new=since) }}">Show only {{ 'that one' if new_count == 1 else 'those' }}</a>
+        {% else %}Nothing new since your last visit.{% endif %}
+    </p>
+    {% endif %}
     {% include '_filters.html' %}
     {% include '_stores.html' %}
     {% include '_sequences.html' %}

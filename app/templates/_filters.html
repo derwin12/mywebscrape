@@ -10,6 +10,10 @@
     <a class="btn btn-outline-success btn-sm{% if filters.moving %} active{% endif %}"{% if filters.moving %} aria-current="true"{% endif %}
        title="{{ 'Stop showing only' if filters.moving else 'Show only' }} titles that mention moving heads"
        href="{{ url_for('sequence', **dict(filters, moving=none if filters.moving else 1)) }}">Moving heads{% if filters.moving %} <span aria-hidden="true">&times;</span>{% endif %}</a>
+    {% if filters.new %}
+    <a class="btn btn-outline-success btn-sm active" aria-current="true" title="Stop showing only new sequences"
+       href="{{ url_for('sequence', **dict(filters, new=none)) }}">New since last visit <span aria-hidden="true">&times;</span></a>
+    {% endif %}
     <form class="d-flex align-items-center ms-sm-auto" action="{{ url_for('sequence') }}" method="get" autocomplete="off">
         {% for name, value in filters.items() if value and name != 'sort' %}
         <input type="hidden" name="{{ name }}" value="{{ value }}">

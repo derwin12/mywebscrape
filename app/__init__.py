@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from flask import (
     Flask,
     jsonify,
+    make_response,
     redirect,
     render_template,
     request,
@@ -48,6 +49,10 @@ NOT_IN_LATEST = ["EZRGB"]
 SORTS = ("newest", "price", "price-desc", "name")
 # Cookie set by static/stores.js: vendor ids the visitor has hidden, joined by dots.
 HIDDEN_STORES_COOKIE = "hidden_stores"
+# Cookie "previous.latest": when this visitor's previous visit ended and when they last
+# loaded the main page, as Unix times. A gap longer than VISIT_GAP starts a new visit.
+VISIT_COOKIE = "visit"
+VISIT_GAP = 4 * 60 * 60
 
 load_dotenv()  # take environment variables from .env.
 PASSWORD = os.getenv("PASSWORD", "Missing admin password")
@@ -122,10 +127,42 @@ def hidden_stores():
     return Vendor.query.filter(Vendor.id.in_(ids)).order_by(func.lower(Vendor.name)).all()
 
 
+def read_time(text):
+    """A Unix time from a cookie or URL, or 0 when it is missing or malformed."""
+    text = text or ""
+    return int(text) if re.fullmatch(r"[0-9]{1,10}", text) else 0
+
+
+def previous_visit():
+    """When this visitor's previous visit ended, or 0 if this is their first."""
+    previous, _, latest = request.cookies.get(VISIT_COOKIE, "").partition(".")
+    previous, latest = read_time(previous), read_time(latest)
+    return latest if datetime.now().timestamp() - latest > VISIT_GAP else previous
+
+
+def added_since(since):
+    """Filters for sequences first seen after a Unix time.
+
+    Uses time_created, not id: a replaced listing gets a new id but keeps its date.
+    """
+    return [
+        Sequence.time_created > datetime.utcfromtimestamp(since),
+        Vendor.name.notin_(NOT_IN_LATEST),
+    ]
+
+
 @app.route("/")
 def index():
     app.logger.info("Top 50")
     hidden = hidden_stores()
+    since = previous_visit()
+    new_count = 0
+    if since:
+        new_count = (
+            Sequence.query.join(Vendor)
+            .filter(*added_since(since), Vendor.id.notin_([v.id for v in hidden]))
+            .count()
+        )
     newest_50_sequences = (
         Sequence.query.join(Vendor)
         .options(contains_eager(Sequence.vendor))
@@ -137,12 +174,15 @@ def index():
     vendor_count = Vendor.query.count()
     sequence_count = Sequence.query.count()
 
-    return render_template(
+    page = render_template(
         "mainpage.html",
         tabtitle="50 Latest Sequences",
         canonical=SITE_URL + "/",
         sequences=newest_50_sequences.all(),
         filters={},
+        since=since,
+        new_since=datetime.utcfromtimestamp(since) if since else None,
+        new_count=new_count,
         hidden=hidden,
         stores=db.session.query(Vendor.id, Vendor.name, func.count(Sequence.id))
         .join(Sequence)
@@ -152,8 +192,16 @@ def index():
         .all(),
         vendor_count=vendor_count,
         sequence_count=sequence_count,
-        today=datetime.now(),
     )
+    response = make_response(page)
+    response.set_cookie(
+        VISIT_COOKIE,
+        f"{since}.{int(datetime.now().timestamp())}",
+        max_age=60 * 60 * 24 * 365,
+        httponly=True,
+        samesite="Lax",
+    )
+    return response
 
 
 @app.route("/vendors")
@@ -222,6 +270,7 @@ def sequence():
     # Without search words, newest first is already the default order.
     if sort not in SORTS or (sort == "newest" and not search_string):
         sort = ""
+    since = read_time(request.args.get("new"))
     page = max(request.args.get("page", 1, type=int), 1)
     show_hidden = request.args.get("hidden") == "show"
     # URL parameters that reproduce this search; links change one at a time.
@@ -230,11 +279,12 @@ def sequence():
         "type": search_type if search_type != "all" else None,
         "moving": 1 if moving else None,
         "sort": sort or None,
+        "new": since or None,
         "hidden": "show" if show_hidden else None,
     }
 
     # A blank search is only useful for browsing with a filter or sort order.
-    if not (search_string or search_type != "all" or moving or sort):
+    if not (search_string or search_type != "all" or moving or sort or since):
         return redirect(url_for("index"))
 
     print("Search: {%s} {%s}" % (search_string, search_type))
@@ -258,6 +308,8 @@ def sequence():
         results = results.filter(~says_free, has_amount, amount != 0)
     if moving:
         results = results.filter(Sequence.name.ilike("%moving head%"))
+    if since:
+        results = results.filter(*added_since(since))
 
     # Every store with a match, including hidden ones, for the store checklist.
     stores = (
@@ -292,6 +344,7 @@ def sequence():
 
     vendor_count = Vendor.query.count()
     sequence_count = Sequence.query.count()
+    badge_since = since or previous_visit()
 
     return render_template(
         "sequence.html",
@@ -305,7 +358,7 @@ def sequence():
         named_vendor=named_vendor,
         vendor_count=vendor_count,
         sequence_count=sequence_count,
-        today=datetime.now(),
+        new_since=datetime.utcfromtimestamp(badge_since) if badge_since else None,
         search_string=search_string,
         search_type=search_type,
         filters=filters,
@@ -320,7 +373,7 @@ def sequence():
 def describe_search(filters):
     if filters["query"]:
         return filters["query"]
-    parts = [filters["type"], "moving heads" if filters["moving"] else None]
+    parts = ["new" if filters["new"] else None, filters["type"], "moving heads" if filters["moving"] else None]
     return " ".join(part for part in parts if part) or "all"
 
 

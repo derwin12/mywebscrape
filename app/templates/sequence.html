@@ -2,7 +2,7 @@
 
 
 
-{% block robots %}{% if not results.total or filters.sort %}<meta name="robots" content="noindex">{% endif %}{% endblock %}
+{% block robots %}{% if not results.total or filters.sort or filters.new %}<meta name="robots" content="noindex">{% endif %}{% endblock %}
 
 {% block content %}
 
@@ -42,8 +42,8 @@
         <p><strong>{{ hidden_count }} result{{ ' is' if hidden_count == 1 else 's are' }} in stores you've hidden.</strong></p>
         <p class="mb-0"><a class="btn btn-success btn-sm" href="{{ url_for('sequence', **dict(filters, hidden='show')) }}">Show {{ 'it' if hidden_count == 1 else 'them' }} this time</a></p>
         {% else %}
-        <p><strong>No {% if filters.type %}{{ filters.type }} {% endif %}{% if filters.moving %}moving head {% endif %}sequences found{% if search_string %} for &ldquo;{{ search_string }}&rdquo;{% endif %}.</strong></p>
-        <p class="mb-0">Try fewer words or check the spelling{% if search_string and (filters.type or filters.moving) %}, or
+        <p><strong>No {% if filters.new %}new {% endif %}{% if filters.type %}{{ filters.type }} {% endif %}{% if filters.moving %}moving head {% endif %}sequences found{% if search_string %} for &ldquo;{{ search_string }}&rdquo;{% endif %}.</strong></p>
+        <p class="mb-0">Try fewer words or check the spelling{% if search_string and (filters.type or filters.moving or filters.new) %}, or
             <a href="{{ url_for('sequence', query=search_string) }}">search without the filters</a>{% endif %}.
             You can also <a href="{{ url_for('vendor_list') }}">browse by vendor</a>.</p>
         {% endif %}
