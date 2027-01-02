@@ -1,0 +1,31 @@
+{# Price, moving head and sort controls. Expects: filters, the current search's URL parameters. #}
+<div class="d-flex flex-wrap align-items-center gap-2 mt-3" id="sequence-filters">
+    <div class="btn-group btn-group-sm" role="group" aria-label="Price">
+        {% for value, label in ((none, 'All'), ('free', 'Free'), ('paid', 'Paid')) %}
+        {% set on = filters.type == value or (not filters.type and not value) %}
+        <a class="btn btn-outline-success{% if on %} active{% endif %}"{% if on %} aria-current="true"{% endif %}
+           href="{{ url_for('sequence', **dict(filters, type=value)) }}">{{ label }}</a>
+        {% endfor %}
+    </div>
+    <a class="btn btn-outline-success btn-sm{% if filters.moving %} active{% endif %}"{% if filters.moving %} aria-current="true"{% endif %}
+       title="{{ 'Stop showing only' if filters.moving else 'Show only' }} titles that mention moving heads"
+       href="{{ url_for('sequence', **dict(filters, moving=none if filters.moving else 1)) }}">Moving heads{% if filters.moving %} <span aria-hidden="true">&times;</span>{% endif %}</a>
+    <form class="d-flex align-items-center ms-sm-auto" action="{{ url_for('sequence') }}" method="get" autocomplete="off">
+        {% for name, value in filters.items() if value and name != 'sort' %}
+        <input type="hidden" name="{{ name }}" value="{{ value }}">
+        {% endfor %}
+        <label class="me-2" for="sort">Sort</label>
+        <select class="form-select form-select-sm" name="sort" id="sort" onchange="this.form.submit()">
+            <option value="">{{ 'Best match' if filters.query else 'Newest' }}</option>
+            {% if filters.query %}<option value="newest"{% if filters.sort == 'newest' %} selected{% endif %}>Newest</option>{% endif %}
+            <option value="price"{% if filters.sort == 'price' %} selected{% endif %}>Price: low to high</option>
+            <option value="price-desc"{% if filters.sort == 'price-desc' %} selected{% endif %}>Price: high to low</option>
+            <option value="name"{% if filters.sort == 'name' %} selected{% endif %}>Title: A to Z</option>
+        </select>
+        <noscript><button class="btn btn-success btn-sm ms-2">Go</button></noscript>
+    </form>
+</div>
+<script>
+    // After Back, the browser may keep a later choice; show this page's own sort order.
+    window.addEventListener('pageshow', function () { document.getElementById('sort').form.reset(); });
+</script>

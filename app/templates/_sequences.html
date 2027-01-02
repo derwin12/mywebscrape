@@ -1,0 +1,47 @@
+{# The table of sequences. Expects: sequences, today. #}
+<style>
+    /* On phones each row becomes two lines: title and price, then store and date. */
+    @media (max-width: 575.98px) {
+        #data.sequence-table, #data.sequence-table tbody { display: block; width: 100% !important; }
+        #data.sequence-table thead { display: none; }
+        #data.sequence-table tr {
+            display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto;
+            grid-template-areas: "title title title price" "new store seen seen"; padding: .5rem;
+        }
+        #data.sequence-table td { padding: 0; border: 0; box-shadow: none; background: none; }
+        #data.sequence-table tr:nth-child(odd) { background: #f2f2f2; }
+        #data.sequence-table .seq-new { grid-area: new; padding-right: .375rem; }
+        #data.sequence-table .seq-old { display: none; }
+        #data.sequence-table .seq-store { grid-area: store; font-size: .875rem; }
+        #data.sequence-table .seq-title { grid-area: title; overflow-wrap: anywhere; }
+        #data.sequence-table .seq-price { grid-area: price; padding-left: .75rem; font-weight: bold; text-align: right; }
+        #data.sequence-table .seq-seen { grid-area: seen; padding-left: .75rem; font-size: .875rem; text-align: right; }
+        #data.sequence-table .seq-seen::before { content: "First seen "; }
+        #data.sequence-table .dataTables_empty { grid-column: 1 / -1; }
+    }
+</style>
+<table class="table table-striped sequence-table" id="data">
+    <thead>
+    <tr>
+        <th></th>
+        <th>Store Name</th>
+        <th>Sequence</th>
+        <th>Price</th>
+        <th>First Seen</th>
+    </tr>
+    </thead>
+    {% for sequence in sequences %}
+        <tr>
+        {% if (today - sequence.time_created).days < 30 %}
+            <td class="seq-new"><img src='/static/new.gif' width="25" height="18" alt="New"></td>
+        {% else %}
+            <td class="seq-old">&nbsp;</td>
+        {% endif %}
+            <td class="seq-store" data-search="{{ sequence.vendor.name }}" data-order="{{ sequence.vendor.name }}">{{ sequence.vendor.name }}
+                <button type="button" class="btn btn-link text-muted hide-store" data-store="{{ sequence.vendor_id }}" aria-label="Hide {{ sequence.vendor.name }}" title="Hide all sequences from {{ sequence.vendor.name }}">Hide</button></td>
+            <td class="seq-title"><a href="{{ sequence.link }}" target="_blank">{{ sequence.name }}</a></td>
+            <td class="seq-price" data-order="{{ sequence.price|price_sort }}">{{ sequence.price|price }}</td>
+            <td class="seq-seen">{{ sequence.time_created.date() }}</td>
+        </tr>
+    {% endfor %}
+</table>

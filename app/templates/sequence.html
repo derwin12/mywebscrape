@@ -2,7 +2,7 @@
 
 
 
-{% block robots %}{% if not results.total %}<meta name="robots" content="noindex">{% endif %}{% endblock %}
+{% block robots %}{% if not results.total or filters.sort %}<meta name="robots" content="noindex">{% endif %}{% endblock %}
 
 {% block content %}
 
@@ -22,40 +22,41 @@
             <p class="card-text">Use Search in upper right to search the entire catalog</p>
         </div>
     </div>
+    {% include '_filters.html' %}
     {% include '_stores.html' %}
     {% if named_vendor and named_vendor in hidden %}
     <p class="text-muted">You normally hide {{ named_vendor.name }}. It's shown here because you searched for it.</p>
     {% elif show_hidden and hidden %}
     <p class="text-muted">Showing every store for this search.
-        <a href="{{ url_for('sequence', query=search_string, type=search_type) }}">Hide them again</a></p>
+        <a href="{{ url_for('sequence', **dict(filters, hidden=none)) }}">Hide them again</a></p>
     {% elif hidden_count and results.total %}
     <p class="text-muted">{{ hidden_count }} more result{{ '' if hidden_count == 1 else 's' }} in stores you've hidden.
-        <a href="{{ url_for('sequence', query=search_string, type=search_type, hidden='show') }}">Show {{ 'it' if hidden_count == 1 else 'them' }} this time</a></p>
+        <a href="{{ url_for('sequence', **dict(filters, hidden='show')) }}">Show {{ 'it' if hidden_count == 1 else 'them' }} this time</a></p>
     {% endif %}
     {% if not sequences %}
     <div class="alert alert-info text-center mt-3">
         {% if results.total %}
         <p class="mb-0">There is no page {{ results.page }} for this search.
-            <a href="{{ url_for('sequence', query=search_string, type=search_type) }}">Go to the first page</a></p>
+            <a href="{{ url_for('sequence', **filters) }}">Go to the first page</a></p>
         {% elif hidden_count %}
         <p><strong>{{ hidden_count }} result{{ ' is' if hidden_count == 1 else 's are' }} in stores you've hidden.</strong></p>
-        <p class="mb-0"><a class="btn btn-success btn-sm" href="{{ url_for('sequence', query=search_string, type=search_type, hidden='show') }}">Show {{ 'it' if hidden_count == 1 else 'them' }} this time</a></p>
+        <p class="mb-0"><a class="btn btn-success btn-sm" href="{{ url_for('sequence', **dict(filters, hidden='show')) }}">Show {{ 'it' if hidden_count == 1 else 'them' }} this time</a></p>
         {% else %}
-        <p><strong>No {% if search_type != 'all' %}{{ search_type }} {% endif %}sequences found for &ldquo;{{ search_string }}&rdquo;.</strong></p>
-        <p class="mb-0">Try fewer words or check the spelling{% if search_type != 'all' %}, or
-            <a href="{{ url_for('sequence', query=search_string) }}">search free and paid together</a>{% endif %}.
+        <p><strong>No {% if filters.type %}{{ filters.type }} {% endif %}{% if filters.moving %}moving head {% endif %}sequences found{% if search_string %} for &ldquo;{{ search_string }}&rdquo;{% endif %}.</strong></p>
+        <p class="mb-0">Try fewer words or check the spelling{% if search_string and (filters.type or filters.moving) %}, or
+            <a href="{{ url_for('sequence', query=search_string) }}">search without the filters</a>{% endif %}.
             You can also <a href="{{ url_for('vendor_list') }}">browse by vendor</a>.</p>
         {% endif %}
     </div>
     {% else %}
     {% if results.pages > 1 %}
     <p class="text-center mt-3 mb-1">Showing {{ (results.page - 1) * results.per_page + 1 }}&ndash;{{ (results.page - 1) * results.per_page + sequences|length }}
-        of {{ results.total }} results. Filter and sorting apply to this set only.</p>
+        of {{ results.total }} results. The filter box and column headings cover this page only; Sort covers every result.</p>
     <nav aria-label="Search result pages">
         <ul class="pagination justify-content-center flex-wrap">
             {% for p in results.iter_pages() %}
             {% if p %}
-            <li class="page-item{% if p == results.page %} active{% endif %}"><a class="page-link" href="{{ url_for('sequence', query=search_string, type=search_type, page=p, hidden='show' if show_hidden else None) }}">{{ p }}</a></li>
+            <li class="page-item{% if p == results.page %} active{% endif %}"><a class="page-link" href="{{ url_for('sequence', **dict(filters, page=p)) }}">{{ p }}</a></li>
             {% else %}
             <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
             {% endif %}
@@ -63,31 +64,7 @@
         </ul>
     </nav>
     {% endif %}
-    <table class="table table-striped" id="data">
-        <thead>
-        <tr>
-            <th></th>
-            <th>Store Name</th>
-            <th>Sequence</th>
-            <th>Price</th>
-            <th>First Seen</th>
-        </tr>
-        </thead>
-        {% for sequence in sequences %}
-            <tr>
-            {% if (today - sequence.time_created).days < 30 %}
-                <td><img src='/static/new.gif' width="25" height="18"></td>
-            {% else %}
-                <td>&nbsp;</td>
-            {% endif %}
-                <td data-search="{{ sequence.vendor.name }}" data-order="{{ sequence.vendor.name }}">{{ sequence.vendor.name }}
-                    <button type="button" class="btn btn-link text-muted hide-store" data-store="{{ sequence.vendor_id }}" aria-label="Hide {{ sequence.vendor.name }}" title="Hide all sequences from {{ sequence.vendor.name }}">Hide</button></td>
-                <td><a href="{{ sequence.link }}" target="_blank">{{ sequence.name }}</a></td>
-                <td data-order="{{ sequence.price|price_sort }}">{{ sequence.price|price }}</td>
-                <td>{{ sequence.time_created.date() }}</td>
-            </tr>
-        {% endfor %}
-    </table>
+    {% include '_sequences.html' %}
     {% endif %}
 
 

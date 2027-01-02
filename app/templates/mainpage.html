@@ -46,32 +46,9 @@
             <p class="card-text">Use Search in upper right to search the entire catalog</p>
         </div>
     </div>
+    {% include '_filters.html' %}
     {% include '_stores.html' %}
-    <table class="table table-striped" id="data">
-        <thead>
-        <tr>
-            <th></th>
-            <th>Store Name</th>
-            <th>Sequence</th>
-            <th>Price</th>
-            <th>First Seen</th>
-        </tr>
-        </thead>
-        {% for sequence in sequences %}
-            <tr>
-            {% if (today - sequence.time_created).days < 30 %}
-                <td><img src='/static/new.gif' width="25" height="18"></td>
-            {% else %}
-                <td>&nbsp;</td>
-            {% endif %}
-                <td data-search="{{ sequence.vendor.name }}" data-order="{{ sequence.vendor.name }}">{{ sequence.vendor.name }}
-                    <button type="button" class="btn btn-link text-muted hide-store" data-store="{{ sequence.vendor_id }}" aria-label="Hide {{ sequence.vendor.name }}" title="Hide all sequences from {{ sequence.vendor.name }}">Hide</button></td>
-                <td><a href="{{ sequence.link }}" target="_blank">{{ sequence.name }}</a></td>
-                <td data-order="{{ sequence.price|price_sort }}">{{ sequence.price|price }}</td>
-                <td>{{ sequence.time_created.date() }}</td>
-            </tr>
-        {% endfor %}
-    </table>
+    {% include '_sequences.html' %}
 
 
 </div>

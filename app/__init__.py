@@ -44,6 +44,8 @@ SEARCH_PAGE_SIZE = 250
 # Resellers that mostly repeat other vendors' catalogs. Searchable, but kept off the
 # latest sequences list on the main page.
 NOT_IN_LATEST = ["EZRGB"]
+# Orders a visitor can choose from, besides best match.
+SORTS = ("newest", "price", "price-desc", "name")
 # Cookie set by static/stores.js: vendor ids the visitor has hidden, joined by dots.
 HIDDEN_STORES_COOKIE = "hidden_stores"
 
@@ -140,6 +142,7 @@ def index():
         tabtitle="50 Latest Sequences",
         canonical=SITE_URL + "/",
         sequences=newest_50_sequences.all(),
+        filters={},
         hidden=hidden,
         stores=db.session.query(Vendor.id, Vendor.name, func.count(Sequence.id))
         .join(Sequence)
@@ -214,10 +217,24 @@ def sequence():
     search_type = request.args.get("type", "all")
     if search_type not in ("free", "paid"):
         search_type = "all"
+    moving = bool(request.args.get("moving"))
+    sort = request.args.get("sort", "")
+    # Without search words, newest first is already the default order.
+    if sort not in SORTS or (sort == "newest" and not search_string):
+        sort = ""
     page = max(request.args.get("page", 1, type=int), 1)
+    show_hidden = request.args.get("hidden") == "show"
+    # URL parameters that reproduce this search; links change one at a time.
+    filters = {
+        "query": search_string or None,
+        "type": search_type if search_type != "all" else None,
+        "moving": 1 if moving else None,
+        "sort": sort or None,
+        "hidden": "show" if show_hidden else None,
+    }
 
-    # A blank search is only useful for browsing everything free or paid.
-    if not search_string and search_type == "all":
+    # A blank search is only useful for browsing with a filter or sort order.
+    if not (search_string or search_type != "all" or moving or sort):
         return redirect(url_for("index"))
 
     print("Search: {%s} {%s}" % (search_string, search_type))
@@ -232,11 +249,15 @@ def sequence():
     # These match parse_price: unknown prices are neither free nor paid.
     says_free = Sequence.price.ilike("%free%")
     has_amount = Sequence.price.op("GLOB")("*[0-9]*")
-    amount = cast(func.ltrim(Sequence.price, "AU$£€ "), Float)
+    amount = cast(
+        func.ltrim(func.replace(Sequence.price, ",", ""), "AU$£€ "), Float
+    )
     if search_type == "free":
         results = results.filter(or_(says_free, and_(has_amount, amount == 0)))
     elif search_type == "paid":
         results = results.filter(~says_free, has_amount, amount != 0)
+    if moving:
+        results = results.filter(Sequence.name.ilike("%moving head%"))
 
     # Every store with a match, including hidden ones, for the store checklist.
     stores = (
@@ -246,7 +267,6 @@ def sequence():
         .all()
     )
     hidden = hidden_stores()
-    show_hidden = request.args.get("hidden") == "show"
     # Searching for a store by name shows it even when it is hidden.
     skip_ids = {v.id for v in hidden if v is not named_vendor}
     if show_hidden:
@@ -256,12 +276,18 @@ def sequence():
         contains_eager(Sequence.vendor)
     )
 
-    # Exact phrase matches first, then newest.
-    phrase_first = case(
-        (Sequence.name.contains(search_string, autoescape=True), 0), else_=1
-    )
+    sort_price = case((says_free, 0.0), (has_amount, amount))
+    order = {
+        # Exact phrase matches first.
+        "": [case((Sequence.name.contains(search_string, autoescape=True), 0), else_=1)],
+        "newest": [],
+        # Unknown prices last, whichever way the prices run.
+        "price": [sort_price.is_(None), sort_price],
+        "price-desc": [sort_price.is_(None), desc(sort_price)],
+        "name": [func.lower(func.ltrim(Sequence.name))],
+    }[sort]
     results = results.order_by(
-        phrase_first, desc(Sequence.time_created), desc(Sequence.id)
+        *order, desc(Sequence.time_created), desc(Sequence.id)
     ).paginate(page=page, per_page=SEARCH_PAGE_SIZE, error_out=False)
 
     vendor_count = Vendor.query.count()
@@ -269,7 +295,7 @@ def sequence():
 
     return render_template(
         "sequence.html",
-        tabtitle=f"Sequence Search ({ search_string or search_type })",
+        tabtitle=f"Sequence Search ({ describe_search(filters) })",
         sequences=results.items,
         results=results,
         stores=stores,
@@ -282,14 +308,20 @@ def sequence():
         today=datetime.now(),
         search_string=search_string,
         search_type=search_type,
+        filters=filters,
         canonical=SITE_URL
         + url_for(
             "sequence",
-            query=search_string,
-            type=search_type if search_type != "all" else None,
-            page=page if page > 1 else None,
+            **{**filters, "hidden": None, "page": page if page > 1 else None},
         ),
     )
+
+
+def describe_search(filters):
+    if filters["query"]:
+        return filters["query"]
+    parts = [filters["type"], "moving heads" if filters["moving"] else None]
+    return " ".join(part for part in parts if part) or "all"
 
 
 def search_filters(search_string, is_vendor_name):
