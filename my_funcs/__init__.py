@@ -146,24 +146,20 @@ def insert_sequence(store, url, name, price="-"):
         price=price,
     )
     print(f"Adding {sequence.name} [{price}]")
-    seq = Sequence.query.filter(
-        Sequence.link == url and Sequence.vendor_id == vendor.id
-    ).first()
-    if seq:
-        Sequence.query.filter(
-            Sequence.link == url and Sequence.vendor_id == vendor.id
-        ).delete()
-    else:
-        seq = Sequence.query.filter(
-            Sequence.name == name and Sequence.vendor_id == vendor.id
-        ).first()
-        Sequence.query.filter(
-            Sequence.name == name and Sequence.vendor_id == vendor.id
-        ).delete()
+    # Links are unique across all stores; titles are not.
+    replaced = Sequence.query.filter(Sequence.link == url)
+    seq = replaced.first()
+    if not seq:
+        replaced = Sequence.query.filter(
+            Sequence.name == name, Sequence.vendor_id == vendor.id
+        )
+        seq = replaced.first()
+    replaced.delete()
     if seq and seq.time_created:
         sequence.time_created = seq.time_created
     else:
-        sequence.time_created = datetime.now()
+        # UTC, like the database's own default.
+        sequence.time_created = datetime.utcnow()
     db.session.add(sequence)
     db.session.commit()
 
