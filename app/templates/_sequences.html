@@ -7,7 +7,7 @@
         #data.sequence-table thead { display: none; }
         #data.sequence-table tr {
             display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto;
-            grid-template-areas: "title title title price" "new store seen seen"; padding: .5rem;
+            grid-template-areas: "new title title price" "store store seen seen"; padding: .5rem;
         }
         #data.sequence-table td { padding: 0; border: 0; box-shadow: none; background: none; }
         #data.sequence-table tr:nth-child(odd) { background: #f2f2f2; }
@@ -34,7 +34,7 @@
     {% for sequence in sequences %}
         <tr>
         {% if sequence.time_created > new_since %}
-            <td class="seq-new"><img src='/static/new.gif' width="25" height="18" alt="New"></td>
+            <td class="seq-new"><span class="badge rounded-pill bg-danger">NEW</span></td>
         {% else %}
             <td class="seq-old">&nbsp;</td>
         {% endif %}
